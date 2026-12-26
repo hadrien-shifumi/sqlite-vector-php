@@ -139,6 +139,67 @@ $client->quantize('images', 'embedding');
 $rows = $client->scan('images', 'embedding', [1.0, 0.0, 0.0, 0.0], k: 2);
 ```
 
+## Symfony / Doctrine DBAL
+
+Two building blocks, wired through standard Doctrine configuration (no bundle required):
+
+- `SqliteVector\Doctrine\SQLiteVectorDriver`: a DBAL driver that loads the extension on connect **when a path is configured** (`extension_path` connection param or `SQLITE_VECTOR_BINARY` env); unconfigured connections are left untouched.
+- `SqliteVector\Doctrine\VectorType`: a DBAL type (`vector`) converting PHP arrays to float32 BLOBs and back, bound as `LARGE_OBJECT`.
+
+```yaml
+# config/packages/doctrine.yaml
+doctrine:
+    dbal:
+        types:
+            vector: SqliteVector\Doctrine\VectorType
+        connections:
+            default:
+                driver: pdo_sqlite
+                driver_class: SqliteVector\Doctrine\SQLiteVectorDriver
+                path: '%kernel.project_dir%/var/app.db'
+```
+
+```bash
+# .env
+SQLITE_VECTOR_BINARY=/path/to/vector.so
+```
+
+```php
+use Doctrine\ORM\Mapping as ORM;
+
+#[ORM\Entity]
+class Image
+{
+    #[ORM\Id, ORM\GeneratedValue, ORM\Column]
+    private ?int $id = null;
+
+    #[ORM\Column(type: 'vector', nullable: true)]
+    private ?array $embedding = null;
+
+    #[ORM\Column]
+    private string $label;
+}
+```
+
+Pure DBAL, without Symfony, works the same way:
+
+```php
+use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\Types\Type;
+use SqliteVector\Doctrine\SQLiteVectorDriver;
+use SqliteVector\Doctrine\VectorType;
+
+Type::addType('vector', VectorType::class);
+
+$conn = DriverManager::getConnection([
+    'driverClass' => SQLiteVectorDriver::class,
+    'path' => 'app.db',
+    'extension_path' => '/path/to/vector.so',
+]);
+
+$conn->insert('images', ['embedding' => [1.0, 0.0, 0.0, 0.0], 'label' => 'cat'], ['embedding' => 'vector']);
+```
+
 ## Running the tests
 
 ```bash
