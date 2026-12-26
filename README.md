@@ -2,12 +2,14 @@
 
 PHP binding for [sqlite-vector](https://github.com/sqliteai/sqlite-vector) — production-grade vector search inside SQLite.
 
-Pack PHP arrays as vector BLOBs, load the native extension, and run similarity scans through a small fluent API. All vector math stays inside the upstream C extension; this package only handles packing, loading and query building.
+PDO-first: pack PHP arrays as vector BLOBs, load the native extension on a `Pdo\Sqlite` connection, and run similarity scans through a small fluent API. All vector math stays inside the upstream C extension; this package only handles packing, loading and query building.
 
 ## Requirements
 
-- PHP ^8.2 with the `sqlite3` extension (the binding targets the `SQLite3` class; PDO_SQLite does not expose extension loading)
+- PHP ^8.4 with `pdo_sqlite`
 - The sqlite-vector native binary for your platform
+
+> **Why PHP 8.4?** Loading a SQLite extension through PDO requires the `Pdo\Sqlite` driver-specific subclass introduced in PHP 8.4 (`Pdo\Sqlite::loadExtension()`). Plain `PDO` connections cannot load extensions at all. `PDO::connect('sqlite:...')` automatically returns a `Pdo\Sqlite` instance on PHP 8.4+.
 
 ## Installation
 
@@ -15,21 +17,11 @@ Pack PHP arrays as vector BLOBs, load the native extension, and run similarity s
 composer require hadrien-shifumi/sqlite-vector
 ```
 
-### 1. Download the native binary
+### Download the native binary
 
 Grab the archive for your platform from the [upstream releases](https://github.com/sqliteai/sqlite-vector/releases) (e.g. `vector-linux-x86_64-1.2.0.zip`) and extract it. Platform names: `linux-x86_64`, `linux-arm64`, `linux-musl-x86_64`, `linux-musl-arm64`, `macos-x86_64`, `macos-arm64`, `windows-x86_64`. The binary is named `vector.so` (Linux), `vector.dylib` (macOS) or `vector.dll` (Windows).
 
-Either place it in this package's `bin/<platform>/` directory (the default lookup path), or anywhere else and reference it explicitly (see below).
-
-### 2. Configure php.ini
-
-PHP disables SQLite extension loading entirely while `sqlite3.extension_dir` is empty, and it **prefixes** the name given to `SQLite3::loadExtension()` with that directory. It must therefore point to the directory containing the binary:
-
-```ini
-sqlite3.extension_dir=/path/to/the/binary/directory
-```
-
-or per process: `php -d sqlite3.extension_dir=/path/to/the/binary/directory ...`
+Either place it in this package's `bin/<platform>/` directory (the default lookup path), or anywhere else and reference it explicitly (see below). No `php.ini` configuration is needed.
 
 ## Quick start
 
@@ -38,26 +30,24 @@ use SqliteVector\Client;
 use SqliteVector\Extension;
 use SqliteVector\Vector;
 
-$db = new SQLite3('app.db');
+$pdo = PDO::connect('sqlite:app.db'); // returns a Pdo\Sqlite instance on PHP 8.4+
 
-// Explicit path (its directory must match sqlite3.extension_dir),
-// or Extension::load($db) to use the SQLITE_VECTOR_BINARY env var
-// or the bundled bin/<platform>/ lookup.
-Extension::load($db, '/path/to/vector.so');
+// Explicit path, or Extension::load($pdo) to use the SQLITE_VECTOR_BINARY
+// env var or the bundled bin/<platform>/ lookup.
+Extension::load($pdo, '/path/to/vector.so');
 
-$client = new Client($db);
+$client = new Client($pdo);
 $client->version(); // e.g. '1.2.0'
 $client->backend(); // e.g. 'AVX512'
 
-$db->exec('CREATE TABLE images (id INTEGER PRIMARY KEY, embedding BLOB, label TEXT)');
+$pdo->exec('CREATE TABLE images (id INTEGER PRIMARY KEY, embedding BLOB, label TEXT)');
 
 // Insert vectors packed straight from PHP arrays (float32 little-endian BLOBs).
-$insert = $db->prepare('INSERT INTO images (embedding, label) VALUES (:embedding, :label)');
+$insert = $pdo->prepare('INSERT INTO images (embedding, label) VALUES (:embedding, :label)');
 foreach ([[[1.0, 0.0, 0.0, 0.0], 'cat'], [[0.0, 1.0, 0.0, 0.0], 'dog']] as [$vector, $label]) {
-    $insert->bindValue(':embedding', Vector::f32($vector), SQLITE3_BLOB);
-    $insert->bindValue(':label', $label, SQLITE3_TEXT);
+    $insert->bindValue(':embedding', Vector::f32($vector), PDO::PARAM_LOB);
+    $insert->bindValue(':label', $label);
     $insert->execute();
-    $insert->reset();
 }
 
 $client->init('images', 'embedding', ['type' => 'FLOAT32', 'dimension' => 4]);
@@ -84,7 +74,7 @@ All methods throw `InvalidArgumentException` on empty vectors, non-numeric value
 
 ### `SqliteVector\Extension`
 
-- `Extension::load(SQLite3 $db, ?string $path = null): void` — validates and loads the native binary; throws `RuntimeException` with an explicit message when the binary is missing, `sqlite3.extension_dir` is unset, or it does not match the binary's directory.
+- `Extension::load(PDO $pdo, ?string $path = null): void` — loads the native binary on a `Pdo\Sqlite` connection; throws `RuntimeException` with an explicit message when the connection is a plain `PDO`, when the binary is missing, or when loading fails.
 - `Extension::binaryPath(): string` — `SQLITE_VECTOR_BINARY` env override, otherwise `<package>/bin/<platform>/<binary>`.
 - `Extension::platform(string $osFamily, string $machine): string` — upstream platform name (e.g. `linux-x86_64`).
 
@@ -98,7 +88,7 @@ Thin, injection-safe wrapper over the extension's SQL functions (identifiers and
 - `preload(string $table, string $column): void`
 - `scan(string $table, string $column, array $queryVector, ?int $k = null): array` — returns rows as associative arrays with an added `distance` key, ordered by ascending distance; `k = null` streams every row.
 
-See [upstream API.md](https://github.com/sqliteai/sqlite-vector/blob/main/API.md) for the full SQL function reference (`vector_as_f16`, `vector_quantize_memory`, `vector_full_scan`, ...), all usable directly through `$db`.
+See [upstream API.md](https://github.com/sqliteai/sqlite-vector/blob/main/API.md) for the full SQL function reference (`vector_as_f16`, `vector_quantize_memory`, `vector_full_scan`, ...), all usable directly through `$pdo`.
 
 ## Running the tests
 
@@ -110,8 +100,7 @@ composer test
 Unit tests run anywhere. Integration tests run against the real native binary and are skipped unless configured:
 
 ```bash
-SQLITE_VECTOR_TEST_BINARY=/path/to/vector.so \
-php -d sqlite3.extension_dir=/path/to ./vendor/bin/pest
+SQLITE_VECTOR_TEST_BINARY=/path/to/vector.so ./vendor/bin/pest
 ```
 
 ## License

@@ -4,7 +4,7 @@ use SqliteVector\Client;
 use SqliteVector\Extension;
 use SqliteVector\Vector;
 
-function seedImages(SQLite3 $db): void
+function seedImages(PDO $db): void
 {
     $db->exec('CREATE TABLE images (id INTEGER PRIMARY KEY, embedding BLOB, label TEXT)');
     $insert = $db->prepare('INSERT INTO images (embedding, label) VALUES (:embedding, :label)');
@@ -14,10 +14,9 @@ function seedImages(SQLite3 $db): void
         [[-1.0, 0.0, 0.0, 0.0], 'bird'],
     ];
     foreach ($rows as [$vector, $label]) {
-        $insert->bindValue(':embedding', Vector::f32($vector), SQLITE3_BLOB);
-        $insert->bindValue(':label', $label, SQLITE3_TEXT);
+        $insert->bindValue(':embedding', Vector::f32($vector), PDO::PARAM_LOB);
+        $insert->bindValue(':label', $label);
         $insert->execute();
-        $insert->reset();
     }
 }
 
@@ -26,7 +25,7 @@ beforeEach(function () {
     if ($binary === null) {
         $this->markTestSkipped('Set SQLITE_VECTOR_TEST_BINARY to the path of a vector.so binary to run integration tests.');
     }
-    $this->db = new SQLite3(':memory:');
+    $this->db = new Pdo\Sqlite('sqlite::memory:');
     Extension::load($this->db, $binary);
     $this->client = new Client($this->db);
 });

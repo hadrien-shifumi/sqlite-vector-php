@@ -3,19 +3,33 @@
 use SqliteVector\Client;
 
 beforeEach(function () {
-    $this->db = new class (':memory:') extends SQLite3 {
+    $this->db = new class extends PDO {
         public array $log = [];
 
-        public function exec(string $query): bool
+        public function __construct()
         {
-            $this->log[] = $query;
-            return true;
         }
 
-        public function querySingle(string $query, bool $entireRow = false): mixed
+        public function exec(string $statement): int|false
+        {
+            $this->log[] = $statement;
+            return 0;
+        }
+
+        public function query(string $query, ?int $fetchMode = null, mixed ...$fetchModeArgs): PDOStatement|false
         {
             $this->log[] = $query;
-            return '1.2.0';
+
+            return new class extends PDOStatement {
+                public function __construct()
+                {
+                }
+
+                public function fetchColumn(int $column = 0): mixed
+                {
+                    return '1.2.0';
+                }
+            };
         }
     };
     $this->client = new Client($this->db);
