@@ -14,5 +14,8 @@
         <testsuite name="Laravel">
             <directory>tests/Laravel</directory>
         </testsuite>
+        <testsuite name="Doctrine">
+            <directory>tests/Doctrine</directory>
+        </testsuite>
     </testsuites>
 </phpunit>
