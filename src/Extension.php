@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace SqliteVector;
 
+use PDO;
+use PDOException;
+use Pdo\Sqlite as PdoSqlite;
 use RuntimeException;
-use SQLite3;
 
 final class Extension
 {
@@ -48,35 +50,32 @@ final class Extension
             . self::binaryName(PHP_OS_FAMILY);
     }
 
-    public static function assertLoadable(string $path, string $extensionDir): void
+    public static function load(PDO $pdo, ?string $path = null): void
     {
+        if (!$pdo instanceof PdoSqlite) {
+            throw new RuntimeException(
+                'Loading the sqlite-vector extension requires a Pdo\Sqlite connection (PHP 8.4+): '
+                . "create it with PDO::connect('sqlite:...') or new Pdo\Sqlite('sqlite:...'). "
+                . 'Plain PDO connections cannot load extensions.'
+            );
+        }
+
+        $path ??= self::binaryPath();
         if (!is_file($path)) {
             throw new RuntimeException(
                 "sqlite-vector binary not found at [{$path}]. "
                 . 'Download it from https://github.com/sqliteai/sqlite-vector/releases (see README).'
             );
         }
-        if ($extensionDir === '') {
-            throw new RuntimeException(
-                'SQLite extension loading is disabled: set sqlite3.extension_dir in your php.ini '
-                . 'to the directory containing the sqlite-vector binary [' . dirname($path) . '].'
-            );
-        }
-        if (realpath($extensionDir) !== realpath(dirname($path))) {
-            throw new RuntimeException(
-                "sqlite3.extension_dir [{$extensionDir}] must point to the directory containing the "
-                . 'sqlite-vector binary [' . dirname($path) . ']: PHP prefixes loadExtension() names with this directory.'
-            );
-        }
-    }
 
-    public static function load(SQLite3 $db, ?string $path = null): void
-    {
-        $path ??= self::binaryPath();
-        self::assertLoadable($path, ini_get('sqlite3.extension_dir') ?: '');
-
-        if (!@$db->loadExtension(basename($path))) {
-            throw new RuntimeException("Failed to load the sqlite-vector extension from [{$path}].");
+        try {
+            $pdo->loadExtension($path);
+        } catch (PDOException $e) {
+            throw new RuntimeException(
+                "Failed to load the sqlite-vector extension from [{$path}]: {$e->getMessage()}",
+                0,
+                $e
+            );
         }
     }
 }

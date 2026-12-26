@@ -5,23 +5,23 @@ declare(strict_types=1);
 namespace SqliteVector;
 
 use InvalidArgumentException;
+use PDO;
 use RuntimeException;
-use SQLite3;
 
 final class Client
 {
-    public function __construct(private readonly SQLite3 $db)
+    public function __construct(private readonly PDO $db)
     {
     }
 
     public function version(): string
     {
-        return (string) $this->db->querySingle('SELECT vector_version()');
+        return (string) $this->db->query('SELECT vector_version()')->fetchColumn();
     }
 
     public function backend(): string
     {
-        return (string) $this->db->querySingle('SELECT vector_backend()');
+        return (string) $this->db->query('SELECT vector_backend()')->fetchColumn();
     }
 
     public function init(string $table, string $column, array $options = []): void
@@ -57,20 +57,14 @@ final class Client
 
         $stmt = $this->db->prepare($sql);
         if ($stmt === false) {
-            throw new RuntimeException('Failed to prepare the scan query: ' . $this->db->lastErrorMsg());
+            throw new RuntimeException('Failed to prepare the scan query: ' . $this->errorMessage());
         }
-        $stmt->bindValue(':query', Vector::f32($queryVector), SQLITE3_BLOB);
-        $result = $stmt->execute();
-        if ($result === false) {
-            throw new RuntimeException('Failed to execute the scan query: ' . $this->db->lastErrorMsg());
-        }
-
-        $rows = [];
-        while ($row = $result->fetchArray(SQLITE3_ASSOC)) {
-            $rows[] = $row;
+        $stmt->bindValue(':query', Vector::f32($queryVector), PDO::PARAM_LOB);
+        if (!$stmt->execute()) {
+            throw new RuntimeException('Failed to execute the scan query: ' . implode(' ', $stmt->errorInfo()));
         }
 
-        return $rows;
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
     private function tableFunctionSql(string $function, string $table, string $column, array $options): string
@@ -86,9 +80,14 @@ final class Client
 
     private function execute(string $sql): void
     {
-        if (!$this->db->exec($sql)) {
-            throw new RuntimeException('Query failed: ' . $this->db->lastErrorMsg() . " [{$sql}]");
+        if ($this->db->exec($sql) === false) {
+            throw new RuntimeException('Query failed: ' . $this->errorMessage() . " [{$sql}]");
         }
+    }
+
+    private function errorMessage(): string
+    {
+        return implode(' ', $this->db->errorInfo());
     }
 
     private static function identifier(string $name): string

@@ -53,27 +53,24 @@ it('defaults to the package bin directory for the current platform', function ()
     expect(Extension::binaryPath())->toBe($expected);
 });
 
+it('rejects a plain PDO connection', function () {
+    Extension::load(new PDO('sqlite::memory:'), '/nonexistent/vector.so');
+})->throws(RuntimeException::class, 'Pdo\Sqlite');
+
 it('rejects a missing binary file', function () {
-    Extension::assertLoadable('/nonexistent/vector.so', '/tmp');
+    Extension::load(new Pdo\Sqlite('sqlite::memory:'), '/nonexistent/vector.so');
 })->throws(RuntimeException::class, 'not found');
 
-it('rejects loading when sqlite3.extension_dir is empty', function () {
-    Extension::assertLoadable(__FILE__, '');
-})->throws(RuntimeException::class, 'sqlite3.extension_dir');
-
-it('rejects an extension_dir that does not match the binary directory', function () {
-    Extension::assertLoadable(__FILE__, '/tmp');
-})->throws(RuntimeException::class, 'sqlite3.extension_dir');
-
-it('accepts a binary located inside the extension_dir', function () {
-    $dir = sys_get_temp_dir() . '/sqlite-vector-test-' . uniqid();
-    mkdir($dir);
-    $file = $dir . '/vector.so';
+it('wraps extension loading failures', function () {
+    $file = sys_get_temp_dir() . '/sqlite-vector-invalid-' . uniqid() . '.so';
     touch($file);
 
-    Extension::assertLoadable($file, $dir);
-
-    unlink($file);
-    rmdir($dir);
-    expect(true)->toBeTrue();
+    try {
+        Extension::load(new Pdo\Sqlite('sqlite::memory:'), $file);
+        $this->fail('Expected a RuntimeException to be thrown.');
+    } catch (RuntimeException $e) {
+        expect($e->getMessage())->toContain('Failed to load');
+    } finally {
+        unlink($file);
+    }
 });

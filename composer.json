@@ -6,8 +6,9 @@
     "homepage": "https://github.com/hadrien-shifumi/sqlite-vector-php",
     "keywords": ["sqlite", "sqlite-vector", "vector", "embeddings", "semantic-search", "edge-ai"],
     "require": {
-        "php": "^8.2",
-        "ext-sqlite3": "*"
+        "php": "^8.4",
+        "ext-pdo": "*",
+        "ext-pdo_sqlite": "*"
     },
     "require-dev": {
         "pestphp/pest": "^3.0"
