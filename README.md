@@ -90,6 +90,55 @@ Thin, injection-safe wrapper over the extension's SQL functions (identifiers and
 
 See [upstream API.md](https://github.com/sqliteai/sqlite-vector/blob/main/API.md) for the full SQL function reference (`vector_as_f16`, `vector_quantize_memory`, `vector_full_scan`, ...), all usable directly through `$pdo`.
 
+## Laravel
+
+On Laravel 12 the service provider is auto-discovered. Set the extension path and every SQLite connection loads the extension automatically:
+
+```bash
+# .env
+SQLITE_VECTOR_BINARY=/path/to/vector.so
+```
+
+Or publish the configuration and set `extension_path` in `config/sqlite-vector.php`:
+
+```bash
+php artisan vendor:publish --tag=sqlite-vector-config
+```
+
+When no path is configured, connections are left untouched and the extension is simply not loaded. A configured but invalid path fails fast with an explicit `RuntimeException`.
+
+### Eloquent cast
+
+`SqliteVector\Laravel\AsVector` casts a `float32` vector column to a PHP array and back:
+
+```php
+use Illuminate\Database\Eloquent\Model;
+use SqliteVector\Laravel\AsVector;
+
+class Image extends Model
+{
+    protected function casts(): array
+    {
+        return ['embedding' => AsVector::class];
+    }
+}
+
+$image = Image::create(['embedding' => [1.0, 0.0, 0.0, 0.0], 'label' => 'cat']);
+$image->embedding; // [1.0, 0.0, 0.0, 0.0]
+```
+
+Combined with the client on the same connection:
+
+```php
+use Illuminate\Support\Facades\DB;
+use SqliteVector\Client;
+
+$client = new Client(DB::connection()->getPdo());
+$client->init('images', 'embedding', ['type' => 'FLOAT32', 'dimension' => 4]);
+$client->quantize('images', 'embedding');
+$rows = $client->scan('images', 'embedding', [1.0, 0.0, 0.0, 0.0], k: 2);
+```
+
 ## Running the tests
 
 ```bash
